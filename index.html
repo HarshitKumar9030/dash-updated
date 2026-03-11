@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Minimal Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <style>
+        :root{--bg:#09090b;--surface:#18181b;--border:#27272a;--text:#fafafa;--muted:#a1a1aa;--accent:#3b82f6}
+        *{box-sizing:border-box;margin:0;padding:0}
+        body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+        .mono{font-family:'JetBrains Mono',monospace}
+        .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:1.25rem}
+        ::-webkit-scrollbar{width:6px;height:6px}
+        ::-webkit-scrollbar-track{background:var(--bg)}
+        ::-webkit-scrollbar-thumb{background:#3f3f46;border-radius:3px}
+        .stat-val{font-size:2rem;font-weight:700;line-height:1.1}
+        .tab-btn{padding:.5rem 1rem;border-radius:8px;font-size:.8125rem;font-weight:500;cursor:pointer;border:1px solid transparent;background:transparent;color:var(--muted);transition:all .15s}
+        .tab-btn:hover{color:var(--text)}
+        .tab-btn.active{background:var(--surface);border-color:var(--border);color:var(--text)}
+        .log-row{transition:background .1s}
+        .log-row:hover{background:rgba(63,63,70,.35)}
+        #gate{position:fixed;inset:0;z-index:9999;background:var(--bg);display:flex;align-items:center;justify-content:center}
+        #gate.hidden{display:none}
+        canvas{max-height:280px}
+    </style>
+</head>
+<body>
+
+<!-- Password Gate -->
+<div id="gate">
+    <div class="card w-80 text-center space-y-4">
+        <h2 class="text-lg font-semibold">Enter Password</h2>
+        <input id="gatePass" type="password" placeholder="Password" autofocus
+               class="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500" />
+        <button id="gateBtn" class="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-colors">Unlock</button>
+        <p id="gateErr" class="text-red-400 text-xs hidden">Wrong password</p>
+    </div>
+</div>
+
+<!-- Main Content -->
+<div id="app" class="hidden max-w-6xl mx-auto px-4 py-6 space-y-6">
+
+    <!-- Header -->
+    <div class="flex items-center justify-between">
+        <h1 class="text-xl font-bold tracking-tight">New Dashboard</h1>
+        <span id="clock" class="text-xs text-zinc-500 mono"></span>
+    </div>
+
+    <!-- Stat Cards -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div class="card">
+            <div class="text-xs text-zinc-500 mb-1">Total Screen Time</div>
+            <div class="stat-val text-emerald-400" id="statScreenTime">—</div>
+            <div class="text-[11px] text-zinc-600 mt-1" id="statScreenTimeSub"></div>
+        </div>
+        <div class="card">
+            <div class="text-xs text-zinc-500 mb-1">Notifications</div>
+            <div class="stat-val text-blue-400" id="statNotifCount">—</div>
+            <div class="text-[11px] text-zinc-600 mt-1" id="statNotifSub"></div>
+        </div>
+        <div class="card">
+            <div class="text-xs text-zinc-500 mb-1">Apps Used</div>
+            <div class="stat-val text-amber-400" id="statAppsUsed">—</div>
+            <div class="text-[11px] text-zinc-600 mt-1" id="statAppsSub"></div>
+        </div>
+        <div class="card">
+            <div class="text-xs text-zinc-500 mb-1">Log Batches</div>
+            <div class="stat-val text-purple-400" id="statLogBatches">—</div>
+            <div class="text-[11px] text-zinc-600 mt-1" id="statLogSub"></div>
+        </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="card">
+            <h3 class="text-sm font-semibold text-zinc-400 mb-3">App Usage (top 10 by duration)</h3>
+            <canvas id="chartAppUsage"></canvas>
+        </div>
+        <div class="card">
+            <h3 class="text-sm font-semibold text-zinc-400 mb-3">Notifications (last 7 days)</h3>
+            <canvas id="chartNotifications"></canvas>
+        </div>
+    </div>
+
+    <!-- Logs -->
+    <div class="card">
+        <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
+            <div class="flex items-center gap-2">
+                <button class="tab-btn active" data-tab="appLogs">App Logs</button>
+                <button class="tab-btn" data-tab="appUsage">App Usage</button>
+            </div>
+            <div class="flex items-center gap-2">
+                <select id="logLimit" class="bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1.5 text-xs text-zinc-300 focus:outline-none">
+                    <option value="25">25</option>
+                    <option value="50" selected>50</option>
+                    <option value="100">100</option>
+                    <option value="200">200</option>
+                </select>
+                <button id="refreshBtn" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300 font-medium transition-colors">Refresh</button>
+            </div>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead>
+                    <tr id="logHeader" class="text-left text-[11px] uppercase tracking-wider text-zinc-600 border-b border-zinc-800"></tr>
+                </thead>
+                <tbody id="logBody" class="divide-y divide-zinc-800/50"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Detail Pane -->
+    <div id="detailPane" class="card hidden">
+        <div class="flex items-center justify-between mb-2">
+            <span class="text-xs text-zinc-500 font-semibold uppercase tracking-wider">Document Detail</span>
+            <button onclick="document.getElementById('detailPane').classList.add('hidden')" class="text-xs text-zinc-500 hover:text-white">Close ✕</button>
+        </div>
+        <pre id="detailJson" class="mono text-xs text-zinc-400 whitespace-pre-wrap break-all max-h-80 overflow-y-auto"></pre>
+    </div>
+</div>
+
+<!-- Appwrite SDK -->
+<script src="https://cdn.jsdelivr.net/npm/appwrite@14.0.1"></script>
+
+<script>
+(function(){
+    /* ─── Config ─── */
+    const AW_ENDPOINT   = 'https://fra.cloud.appwrite.io/v1';
+    const AW_PROJECT    = '68eef57600178b73b8fe';
+    const AW_DB         = '691b38be00131872a5ef';
+    const COLLECTIONS   = { appLogs: 'appLogBatches', appUsage: 'appUsageLogs', notifications: 'notificationLog' };
+    const GATE_PASS     = '281107';
+
+    /* ─── Appwrite Client ─── */
+    const { Client, Databases, Query } = Appwrite;
+    const client = new Client().setEndpoint(AW_ENDPOINT).setProject(AW_PROJECT);
+    const db = new Databases(client);
+
+    /* ─── State ─── */
+    let currentTab = 'appLogs';
+    let appUsageChart = null;
+    let notifChart = null;
+
+    /* ─── Gate ─── */
+    const gate = document.getElementById('gate');
+    const gatePass = document.getElementById('gatePass');
+    const gateBtn = document.getElementById('gateBtn');
+    const gateErr = document.getElementById('gateErr');
+
+    if (sessionStorage.getItem('md_unlocked') === '1') {
+        gate.classList.add('hidden');
+        document.getElementById('app').classList.remove('hidden');
+        boot();
+    }
+
+    gateBtn.onclick = unlock;
+    gatePass.addEventListener('keydown', e => { if (e.key === 'Enter') unlock(); });
+
+    function unlock() {
+        if (gatePass.value === GATE_PASS) {
+            sessionStorage.setItem('md_unlocked', '1');
+            gate.classList.add('hidden');
+            document.getElementById('app').classList.remove('hidden');
+            boot();
+        } else {
+            gateErr.classList.remove('hidden');
+        }
+    }
+
+    /* ─── Boot ─── */
+    function boot() {
+        startClock();
+        loadStats();
+        loadCharts();
+        loadLogs();
+        bindTabs();
+    }
+
+    /* ─── Clock ─── */
+    function startClock() {
+        const el = document.getElementById('clock');
+        const tick = () => { el.textContent = new Date().toLocaleString(); };
+        tick(); setInterval(tick, 1000);
+    }
+
+    /* ─── Helpers ─── */
+    function msToHM(ms) {
+        const h = Math.floor(ms / 3600000);
+        const m = Math.floor((ms % 3600000) / 60000);
+        return h > 0 ? `${h}h ${m}m` : `${m}m`;
+    }
+
+    function fmtDate(ts) {
+        if (!ts) return '—';
+        return new Date(typeof ts === 'number' ? ts : ts).toLocaleString();
+    }
+
+    function escHtml(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+    /* ─── Stats ─── */
+    async function loadStats() {
+        try {
+            // App Usage — compute total screen time + app count
+            const usage = await db.listDocuments(AW_DB, COLLECTIONS.appUsage, [Query.limit(500), Query.orderDesc('startTimeMs')]);
+            const totalMs = usage.documents.reduce((s, d) => s + (d.durationMs || 0), 0);
+            const uniqueApps = new Set(usage.documents.map(d => d.appName || d.packageName)).size;
+
+            document.getElementById('statScreenTime').textContent = msToHM(totalMs);
+            document.getElementById('statScreenTimeSub').textContent = `from ${usage.documents.length} sessions`;
+            document.getElementById('statAppsUsed').textContent = uniqueApps;
+            document.getElementById('statAppsSub').textContent = `across ${usage.documents.length} sessions`;
+
+            // Notifications count
+            const notifs = await db.listDocuments(AW_DB, COLLECTIONS.notifications, [Query.limit(1)]);
+            document.getElementById('statNotifCount').textContent = notifs.total;
+            document.getElementById('statNotifSub').textContent = 'total captured';
+
+            // Log batches count
+            const logs = await db.listDocuments(AW_DB, COLLECTIONS.appLogs, [Query.limit(1)]);
+            document.getElementById('statLogBatches').textContent = logs.total;
+            document.getElementById('statLogSub').textContent = 'batches stored';
+        } catch (e) {
+            console.error('Stats load failed:', e);
+        }
+    }
+
+    /* ─── Charts ─── */
+    const chartColors = ['#3b82f6','#8b5cf6','#06b6d4','#f59e0b','#ef4444','#22c55e','#ec4899','#f97316','#14b8a6','#a855f7'];
+
+    async function loadCharts() {
+        await Promise.all([loadAppUsageChart(), loadNotifChart()]);
+    }
+
+    async function loadAppUsageChart() {
+        try {
+            const resp = await db.listDocuments(AW_DB, COLLECTIONS.appUsage, [Query.limit(500), Query.orderDesc('startTimeMs')]);
+            // Aggregate duration per app
+            const agg = {};
+            resp.documents.forEach(d => {
+                const name = d.appName || d.packageName || 'Unknown';
+                agg[name] = (agg[name] || 0) + (d.durationMs || 0);
+            });
+            const sorted = Object.entries(agg).sort((a, b) => b[1] - a[1]).slice(0, 10);
+
+            const ctx = document.getElementById('chartAppUsage').getContext('2d');
+            if (appUsageChart) appUsageChart.destroy();
+            appUsageChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: sorted.map(([name]) => name.length > 14 ? name.slice(0, 14) + '…' : name),
+                    datasets: [{
+                        label: 'Minutes',
+                        data: sorted.map(([, ms]) => Math.round(ms / 60000)),
+                        backgroundColor: sorted.map((_, i) => chartColors[i % chartColors.length]),
+                        borderRadius: 6,
+                        maxBarThickness: 36
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { grid: { color: '#27272a' }, ticks: { color: '#71717a', font: { size: 10 } } },
+                        y: { grid: { display: false }, ticks: { color: '#a1a1aa', font: { size: 11 } } }
+                    }
+                }
+            });
+        } catch (e) { console.error('App usage chart failed:', e); }
+    }
+
+    async function loadNotifChart() {
+        try {
+            const resp = await db.listDocuments(AW_DB, COLLECTIONS.notifications, [Query.limit(500), Query.orderDesc('createdAtMs')]);
+            // Bucket notifications by date
+            const buckets = {};
+            resp.documents.forEach(d => {
+                const date = new Date(d.createdAtMs || d.recordedAtMs || 0).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                buckets[date] = (buckets[date] || 0) + 1;
+            });
+            // Take last 7 unique days
+            const days = Object.entries(buckets).slice(0, 7).reverse();
+
+            const ctx = document.getElementById('chartNotifications').getContext('2d');
+            if (notifChart) notifChart.destroy();
+            notifChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: days.map(([d]) => d),
+                    datasets: [{
+                        label: 'Notifications',
+                        data: days.map(([, c]) => c),
+                        borderColor: '#3b82f6',
+                        backgroundColor: 'rgba(59,130,246,.15)',
+                        fill: true,
+                        tension: 0.35,
+                        pointBackgroundColor: '#3b82f6',
+                        pointRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { grid: { color: '#27272a' }, ticks: { color: '#71717a', font: { size: 10 } } },
+                        y: { beginAtZero: true, grid: { color: '#27272a' }, ticks: { color: '#71717a', font: { size: 10 }, precision: 0 } }
+                    }
+                }
+            });
+        } catch (e) { console.error('Notif chart failed:', e); }
+    }
+
+    /* ─── Logs ─── */
+    async function loadLogs() {
+        const limit = parseInt(document.getElementById('logLimit').value) || 50;
+        const body = document.getElementById('logBody');
+        const header = document.getElementById('logHeader');
+        body.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-zinc-500 text-sm">Loading…</td></tr>';
+
+        try {
+            if (currentTab === 'appLogs') {
+                header.innerHTML = '<th class="py-2 px-3 font-medium">Time</th><th class="py-2 px-3 font-medium">Level</th><th class="py-2 px-3 font-medium">Tag</th><th class="py-2 px-3 font-medium">Message</th>';
+                const resp = await db.listDocuments(AW_DB, COLLECTIONS.appLogs, [Query.limit(limit), Query.orderDesc('createdAtMs')]);
+
+                // Flatten entries
+                const entries = [];
+                resp.documents.forEach(batch => {
+                    let arr = batch.entries;
+                    if (typeof arr === 'string') try { arr = JSON.parse(arr); } catch { arr = []; }
+                    if (!Array.isArray(arr)) arr = [];
+                    arr.forEach(raw => {
+                        let e = raw;
+                        if (typeof raw === 'string') try { e = JSON.parse(raw); } catch { e = { message: raw }; }
+                        entries.push({ ...e, _batchId: batch.$id, _batchTime: batch.createdAtMs });
+                    });
+                });
+                entries.sort((a, b) => (b.timestamp || b._batchTime || 0) - (a.timestamp || a._batchTime || 0));
+
+                body.innerHTML = entries.slice(0, limit).map(e => {
+                    const lvl = (e.level || '').toUpperCase();
+                    const lvlCls = lvl === 'ERROR' ? 'text-red-400' : lvl === 'WARN' || lvl === 'WARNING' ? 'text-amber-400' : 'text-zinc-400';
+                    return `<tr class="log-row cursor-pointer" onclick='showDetail(${escHtml(JSON.stringify(JSON.stringify(e)))})'>
+                        <td class="py-1.5 px-3 text-xs text-zinc-500 mono whitespace-nowrap">${fmtDate(e.timestamp || e._batchTime)}</td>
+                        <td class="py-1.5 px-3 text-xs font-semibold ${lvlCls}">${escHtml(lvl || '—')}</td>
+                        <td class="py-1.5 px-3 text-xs text-zinc-400">${escHtml(e.tag || '—')}</td>
+                        <td class="py-1.5 px-3 text-xs text-zinc-300 max-w-[400px] truncate">${escHtml(e.message || e.msg || '—')}</td>
+                    </tr>`;
+                }).join('') || '<tr><td colspan="4" class="p-6 text-center text-zinc-500 text-sm">No entries found</td></tr>';
+
+            } else {
+                header.innerHTML = '<th class="py-2 px-3 font-medium">Time</th><th class="py-2 px-3 font-medium">App</th><th class="py-2 px-3 font-medium">Duration</th><th class="py-2 px-3 font-medium">Package</th>';
+                const resp = await db.listDocuments(AW_DB, COLLECTIONS.appUsage, [Query.limit(limit), Query.orderDesc('startTimeMs')]);
+
+                body.innerHTML = resp.documents.map(d => {
+                    return `<tr class="log-row cursor-pointer" onclick='showDetail(${escHtml(JSON.stringify(JSON.stringify(d)))})'>
+                        <td class="py-1.5 px-3 text-xs text-zinc-500 mono whitespace-nowrap">${fmtDate(d.startTimeMs)}</td>
+                        <td class="py-1.5 px-3 text-xs text-zinc-300">${escHtml(d.appName || '—')}</td>
+                        <td class="py-1.5 px-3 text-xs text-emerald-400 mono">${msToHM(d.durationMs || 0)}</td>
+                        <td class="py-1.5 px-3 text-xs text-zinc-500 mono max-w-[200px] truncate">${escHtml(d.packageName || '—')}</td>
+                    </tr>`;
+                }).join('') || '<tr><td colspan="4" class="p-6 text-center text-zinc-500 text-sm">No entries found</td></tr>';
+            }
+        } catch (e) {
+            console.error('Log load failed:', e);
+            body.innerHTML = `<tr><td colspan="4" class="p-6 text-center text-red-400 text-sm">Error: ${escHtml(e.message)}</td></tr>`;
+        }
+    }
+
+    /* ─── Detail Viewer ─── */
+    window.showDetail = function(jsonStr) {
+        try {
+            const obj = JSON.parse(jsonStr);
+            document.getElementById('detailJson').textContent = JSON.stringify(obj, null, 2);
+            document.getElementById('detailPane').classList.remove('hidden');
+        } catch { /* ignore */ }
+    };
+
+    /* ─── Tabs ─── */
+    function bindTabs() {
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentTab = btn.dataset.tab;
+                loadLogs();
+            });
+        });
+        document.getElementById('refreshBtn').addEventListener('click', () => {
+            loadStats();
+            loadCharts();
+            loadLogs();
+        });
+    }
+})();
+</script>
+</body>
+</html>
